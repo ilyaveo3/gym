@@ -9,6 +9,8 @@ const envSchema = z.object({
     .string()
     .regex(/^[a-z0-9_-]+:$/, "doit se terminer par « : »")
     .default("gym:"),
+  // Nombre de proxys de confiance qui ajoutent l'adresse du client à X-Forwarded-For (0 : en-tête ignoré).
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;

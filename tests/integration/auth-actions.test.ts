@@ -39,7 +39,8 @@ const signUpFields = {
 beforeEach(() => {
   jar.clear();
   requestHeaders.clear();
-  requestHeaders.set("x-forwarded-for", "203.0.113.50, 10.0.0.1");
+  // Un proxy de confiance (TRUSTED_PROXY_HOPS=1 dans tests/setup) a ajouté 203.0.113.50 en fin de liste.
+  requestHeaders.set("x-forwarded-for", "198.51.100.200, 203.0.113.50");
 });
 
 describe("signUpAction", () => {
@@ -88,7 +89,7 @@ describe("logInAction", () => {
     expect(jar.has("session")).toBe(false);
   });
 
-  it("limite les tentatives par IP du client (premier élément de X-Forwarded-For)", async () => {
+  it("limite les tentatives par IP du client (adresse ajoutée par le proxy de confiance)", async () => {
     for (let i = 0; i < 20; i++) {
       await logInAction(undefined, form({ email: `x${i}@exemple.test`, password: "x".repeat(12) }));
     }
@@ -100,14 +101,14 @@ describe("logInAction", () => {
     expect(otherIp).toEqual({ message: "Email ou mot de passe incorrect." });
   });
 
-  it("ignore un X-Forwarded-For qui n'est pas une IP et se rabat sur X-Real-IP", async () => {
-    requestHeaders.set("x-forwarded-for", "pas-une-ip");
-    requestHeaders.set("x-real-ip", "198.51.100.9");
+  it("ne se laisse pas contourner en changeant le début de X-Forwarded-For ou X-Real-IP", async () => {
     for (let i = 0; i < 20; i++) {
+      requestHeaders.set("x-forwarded-for", `192.0.2.${i}, 203.0.113.50`);
+      requestHeaders.set("x-real-ip", `192.0.2.${i}`);
       await logInAction(undefined, form({ email: `x${i}@exemple.test`, password: "x".repeat(12) }));
     }
-    // Changer la valeur fantaisiste ne contourne pas la limite.
-    requestHeaders.set("x-forwarded-for", "autre-valeur");
+    requestHeaders.set("x-forwarded-for", "192.0.2.250, 203.0.113.50");
+    requestHeaders.set("x-real-ip", "192.0.2.250");
     const blocked = await logInAction(undefined, form({ email: "y@exemple.test", password: "x".repeat(12) }));
     expect(blocked?.message).toMatch(/^Trop de tentatives/);
   });
