@@ -48,6 +48,14 @@ describe("getUserProfile", () => {
     await expect(getUserProfile(trainer.actor, cancelled.id)).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("TRAINER : 404 sur un membre inscrit seulement à ses cours passés", async () => {
+    const trainer = await createUser({ role: "TRAINER" });
+    const former = await createUser();
+    await createBooking(former.id, (await createClass(trainer.id, { startsInHours: -48 })).id);
+
+    await expect(getUserProfile(trainer.actor, former.id)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("ADMIN : lit tout profil, sans hash", async () => {
     const admin = await createUser({ role: "ADMIN" });
     const member = await createUser();
@@ -204,6 +212,15 @@ describe("searchMembers", () => {
     const { items } = await searchMembers(trainer.actor, { query: member.fullName });
     expect(items.map((u) => u.id)).toEqual([member.id]);
     expect(items.map((u) => u.id)).not.toContain(outsider.id);
+  });
+
+  it("TRAINER : ne trouve pas les membres de ses seuls cours passés", async () => {
+    const trainer = await createUser({ role: "TRAINER" });
+    const former = await createUser({ fullName: "Ancien Inscrit" });
+    await createBooking(former.id, (await createClass(trainer.id, { startsInHours: -48 })).id);
+
+    const { items } = await searchMembers(trainer.actor, { query: "Ancien Inscrit" });
+    expect(items).toEqual([]);
   });
 
   it("MEMBER : refusé (403)", async () => {

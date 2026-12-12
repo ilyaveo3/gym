@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, exists, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, exists, gt, ilike, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { memberSearchSchema, profileUpdateSchema, roleSchema } from "@/lib/validation/dal";
 import { revokeAllUserSessions } from "../../auth/session";
@@ -32,7 +32,10 @@ export type ProfileDTO = {
 };
 export type MemberSummaryDTO = { id: string; fullName: string; email: string };
 
-/** L'utilisateur courant de la requête externe a une réservation CONFIRMED dans un cours du coach. */
+/**
+ * L'utilisateur de la requête externe a une réservation CONFIRMED dans un cours à venir du coach.
+ * Les cours passés ne comptent pas : le coach ne garde pas l'accès à ses anciens membres.
+ */
 function bookedWithTrainer(trainerId: string): SQL {
   return exists(
     getDb()
@@ -40,12 +43,17 @@ function bookedWithTrainer(trainerId: string): SQL {
       .from(bookings)
       .innerJoin(gymClasses, eq(gymClasses.id, bookings.classId))
       .where(
-        and(eq(bookings.userId, users.id), eq(bookings.status, "CONFIRMED"), eq(gymClasses.trainerId, trainerId)),
+        and(
+          eq(bookings.userId, users.id),
+          eq(bookings.status, "CONFIRMED"),
+          eq(gymClasses.trainerId, trainerId),
+          gt(gymClasses.startsAt, sql`now()`),
+        ),
       ),
   );
 }
 
-/** Visible par le coach : un MEMBER inscrit (réservation confirmée) à l'un de ses cours. */
+/** Visible par le coach : un MEMBER inscrit (réservation confirmée) à l'un de ses cours à venir. */
 function trainerScope(trainerId: string): SQL {
   return and(eq(users.role, "MEMBER"), bookedWithTrainer(trainerId)) as SQL;
 }
