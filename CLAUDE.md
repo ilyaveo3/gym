@@ -5,8 +5,9 @@ Stack cible : Next.js 16 (App Router), TypeScript strict, PostgreSQL + Drizzle, 
 Lire `AGENTS.md` : cette version de Next.js diffère de vos connaissances. Consulter `node_modules/next/dist/docs/` avant d'écrire du code Next.
 
 ## État du dépôt (2026-12-12)
-Squelette `create-next-app` + Vitest (`vitest.config.mts`, environnement Node). Absents : Drizzle, Redis,
-Docker Compose, Zod, authentification, `proxy.ts`, aucun fichier de test. Ne jamais supposer qu'ils existent :
+Squelette `create-next-app` + Vitest (`vitest.config.mts`, environnement Node) + `docker-compose.yml`
+(PostgreSQL 18, Redis 8, ports liés à 127.0.0.1, mots de passe lus dans `.env`). Absents : Drizzle, client Redis,
+Zod, authentification, `proxy.ts`, aucun fichier de test. Ne jamais supposer qu'ils existent :
 les ajouter dans une tâche dédiée, puis mettre à jour cette section.
 
 ## Git

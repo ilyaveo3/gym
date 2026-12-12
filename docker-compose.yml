@@ -1,0 +1,55 @@
+# Services de développement local : PostgreSQL et Redis.
+#
+# Variables : copier `.env.example` vers `.env` (non versionné) et le remplir.
+# POSTGRES_PASSWORD et REDIS_PASSWORD sont obligatoires.
+#
+# Démarrage : docker compose up -d
+
+name: gym
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gym}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: ${POSTGRES_DB:-gym}
+    ports:
+      # Lié à 127.0.0.1 uniquement : la base n'est pas exposée sur le réseau.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Depuis PostgreSQL 18, le volume se monte sur /var/lib/postgresql (et non plus /data).
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # La commande commence par redis-server : l'image lance alors Redis sans les droits root.
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?Définir REDIS_PASSWORD dans .env}
+      - --appendonly
+      - "yes"
+    environment:
+      # Utilisé par redis-cli (healthcheck) pour s'authentifier.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Définir REDIS_PASSWORD dans .env}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  redisdata:

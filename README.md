@@ -1,5 +1,11 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Démarrage local
+
+1. Copier `.env.example` vers `.env` et remplir les mots de passe et les URL.
+2. Lancer PostgreSQL et Redis : `docker compose up -d`
+3. Lancer l'application : `pnpm dev`
+
 ## Getting Started
 
 First, run the development server:
