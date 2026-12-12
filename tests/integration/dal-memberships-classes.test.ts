@@ -179,4 +179,25 @@ describe("classes — écriture", () => {
     const updated = await updateClass(trainer.actor, gymClass.id, { title: "Titre", trainerId: other.id });
     expect(updated.trainerId).toBe(trainer.id);
   });
+
+  it("refuse une date de début passée, à la création comme à la modification", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    const trainer = await createUser({ role: "TRAINER" });
+    await expect(
+      createGymClass(admin.actor, { title: "Yoga", trainerId: trainer.id, startsAt: future(-2), endsAt: future(1), capacity: 5 }),
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const gymClass = await createClass(trainer.id, { startsInHours: 48 });
+    await expect(updateClass(trainer.actor, gymClass.id, { startsAt: future(-2) })).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it.each(["TRAINER", "ADMIN"] as const)("%s : refuse de modifier un cours déjà commencé", async (role) => {
+    const trainer = await createUser({ role: "TRAINER" });
+    const actor = role === "TRAINER" ? trainer : await createUser({ role: "ADMIN" });
+    const gymClass = await createClass(trainer.id, { startsInHours: -1, durationHours: 2 });
+
+    await expect(updateClass(actor.actor, gymClass.id, { startsAt: future(24), endsAt: future(25) })).rejects.toMatchObject({
+      reason: "class_started",
+    });
+  });
 });

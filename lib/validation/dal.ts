@@ -29,17 +29,19 @@ export const membershipCreateSchema = z
   .refine((m) => m.endsOn >= m.startsOn, { path: ["endsOn"], message: "La fin précède le début." });
 
 const title = z.string().trim().min(2).max(100);
+// Un cours ne commence jamais dans le passé.
+const futureStart = z.coerce.date().refine((d) => d.getTime() > Date.now(), "Le début doit être dans le futur.");
 const capacity = z.coerce.number().int().min(1).max(500);
 
 export const classCreateSchema = z
-  .object({ title, trainerId: z.uuid(), startsAt: z.coerce.date(), endsAt: z.coerce.date(), capacity })
+  .object({ title, trainerId: z.uuid(), startsAt: futureStart, endsAt: z.coerce.date(), capacity })
   .refine((c) => c.endsAt > c.startsAt, { path: ["endsAt"], message: "La fin doit suivre le début." });
 
 /** Le coach d'un cours ne change pas par cette voie : `trainerId` est ignoré. */
 export const classUpdateSchema = z
   .object({
     title: title.optional(),
-    startsAt: z.coerce.date().optional(),
+    startsAt: futureStart.optional(),
     endsAt: z.coerce.date().optional(),
     capacity: capacity.optional(),
   })

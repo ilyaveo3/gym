@@ -43,7 +43,7 @@ export async function createGymClass(actor: Actor, input: unknown) {
 
 /**
  * ADMIN : tout cours. TRAINER : ses cours uniquement (404 sinon).
- * La capacité ne descend jamais sous le nombre de réservations confirmées.
+ * La capacité ne descend jamais sous le nombre de réservations confirmées ; un cours commencé est figé.
  */
 export async function updateClass(actor: Actor, rawClassId: unknown, input: unknown) {
   requireRole(actor, "ADMIN", "TRAINER");
@@ -53,11 +53,13 @@ export async function updateClass(actor: Actor, rawClassId: unknown, input: unkn
   return getDb().transaction(async (tx) => {
     const ownership = actor.role === "TRAINER" ? eq(gymClasses.trainerId, actor.userId) : undefined;
     const [current] = await tx
-      .select(classColumns)
+      .select({ ...classColumns, started: sql<boolean>`${gymClasses.startsAt} <= now()` })
       .from(gymClasses)
       .where(and(eq(gymClasses.id, classId), ownership))
       .for("update");
     if (!current) throw new NotFoundError();
+    // Un cours commencé ou passé ne se modifie plus : les réservations et le délai d'annulation en dépendent.
+    if (current.started) throw new ConflictError("class_started");
 
     const startsAt = patch.startsAt ?? current.startsAt;
     const endsAt = patch.endsAt ?? current.endsAt;
