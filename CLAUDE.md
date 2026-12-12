@@ -5,10 +5,10 @@ Stack cible : Next.js 16 (App Router), TypeScript strict, PostgreSQL + Drizzle, 
 Lire `AGENTS.md` : cette version de Next.js diffère de vos connaissances. Consulter `node_modules/next/dist/docs/` avant d'écrire du code Next.
 
 ## État du dépôt (2026-12-12)
-Squelette `create-next-app` + Vitest (`vitest.config.mts`, environnement Node) + `docker-compose.yml`
-(PostgreSQL 18, Redis 8, ports liés à 127.0.0.1, mots de passe lus dans `.env`). Absents : Drizzle, client Redis,
-Zod, authentification, `proxy.ts`, aucun fichier de test. Ne jamais supposer qu'ils existent :
-les ajouter dans une tâche dédiée, puis mettre à jour cette section.
+Schéma Drizzle (`lib/server/db/schema.ts`, migrations `drizzle/`), sessions Redis opaques, Zod, auth
+(`lib/server/auth/`), DAL `server-only` (`lib/server/dal/` ; `app/` n'importe jamais `db`, `redis` ni `dal/core`,
+règle ESLint), écrans `/connexion` et `/inscription`. Tests d'intégration sur PostgreSQL et Redis réels
+(`tests/`, base `*_test` recréée). Absents : `proxy.ts`, paiements, tableaux de bord. Passation : `docs/handoff.md`.
 
 ## Git
 - Avant toute modification de fichier : `git branch --show-current`. Si ce n'est pas `feat/*`, s'arrêter.
@@ -61,8 +61,11 @@ les ajouter dans une tâche dédiée, puis mettre à jour cette section.
 | `pnpm dev` / `pnpm build` | disponibles |
 | `pnpm lint` | disponible (ESLint, config Next) |
 | `pnpm typecheck` | disponible (`next typegen && tsc --noEmit`) |
-| `pnpm test` | disponible (`vitest run`, fichiers `*.test.ts(x)`) ; échoue tant qu'aucun test n'existe |
+| `pnpm test` | `vitest run` ; exige `TEST_DATABASE_URL` et `TEST_REDIS_URL` (conteneurs démarrés) |
 | `pnpm verify` | enchaîne les trois, s'arrête au premier échec |
+| `pnpm db:generate` / `pnpm db:migrate` | générer / appliquer les migrations Drizzle |
+| `pnpm db:seed:admin` | premier ADMIN depuis `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` |
+| `pnpm db:bench:search` | `EXPLAIN ANALYZE` de la recherche sur `BENCH_DATABASE_URL` (`*_bench`) |
 
 ## Skills
 - `feature-handoff` : à la fin d'une fonctionnalité ou d'une session.
