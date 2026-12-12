@@ -44,9 +44,11 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+    # Lues par tests/setup : la base gym_test est recréée et migrée à chaque lancement.
+    # Redis sans mot de passe : service éphémère, joignable uniquement depuis le runner.
     env:
-      DATABASE_URL: postgresql://gym:gym_ci@localhost:5432/gym_test
-      REDIS_URL: redis://localhost:6379
+      TEST_DATABASE_URL: postgresql://gym:gym_ci@localhost:5432/gym_test
+      TEST_REDIS_URL: redis://localhost:6379/15
 
     steps:
       # Actions épinglées par SHA de commit (version indiquée en commentaire).
