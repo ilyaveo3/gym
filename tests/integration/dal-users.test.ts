@@ -1,7 +1,10 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { createSession } from "@/lib/server/auth/session";
 import { getUserProfile, searchMembers, setUserActive, setUserRole, updateProfile } from "@/lib/server/dal/core/users";
 import { resolveActor } from "@/lib/server/dal/guards";
+import { getDb } from "@/lib/server/db/client";
+import { users } from "@/lib/server/db/schema";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/server/errors";
 import { createBooking, createClass, createUser } from "../setup/factories";
 
@@ -136,6 +139,49 @@ describe("setUserRole / setUserActive", () => {
       NotFoundError,
     );
     await expect(setUserRole(admin.actor, member.id, "OWNER")).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("refuse de rétrograder ou désactiver le dernier ADMIN actif", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    await createUser({ role: "ADMIN", isActive: false });
+
+    await expect(setUserRole(admin.actor, admin.id, "MEMBER")).rejects.toMatchObject({ reason: "last_admin" });
+    await expect(setUserActive(admin.actor, admin.id, false)).rejects.toMatchObject({ reason: "last_admin" });
+    await expect(getUserProfile(admin.actor, admin.id)).resolves.toMatchObject({ role: "ADMIN", isActive: true });
+  });
+
+  it("autorise à rétrograder un ADMIN s'il en reste un autre actif", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    const other = await createUser({ role: "ADMIN" });
+
+    await setUserRole(admin.actor, other.id, "MEMBER");
+    await expect(setUserRole(admin.actor, admin.id, "MEMBER")).rejects.toMatchObject({ reason: "last_admin" });
+  });
+
+  it("attend une rétrogradation concurrente et refuse de retirer l'ADMIN restant", async () => {
+    const a = await createUser({ role: "ADMIN" });
+    const b = await createUser({ role: "ADMIN" });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+
+    // Autre requête en cours : ADMIN verrouillés, B rétrogradé, transaction pas encore validée.
+    const other = getDb().transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.role, "ADMIN")).for("update");
+      await tx.update(users).set({ role: "MEMBER" }).where(eq(users.id, b.id));
+      locked();
+      await held;
+    });
+    await lockTaken;
+
+    const deactivating = setUserActive(b.actor, a.id, false);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await other;
+
+    await expect(deactivating).rejects.toMatchObject({ reason: "last_admin" });
+    await expect(getUserProfile(a.actor, a.id)).resolves.toMatchObject({ role: "ADMIN", isActive: true });
   });
 });
 

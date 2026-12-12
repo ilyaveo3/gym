@@ -3,9 +3,9 @@ import { and, asc, eq, exists, ilike, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { memberSearchSchema, profileUpdateSchema, roleSchema } from "@/lib/validation/dal";
 import { revokeAllUserSessions } from "../../auth/session";
-import { getDb } from "../../db/client";
+import { getDb, type Db } from "../../db/client";
 import { bookings, gymClasses, users, type Role } from "../../db/schema";
-import { NotFoundError, ValidationError, parseId, parseInput } from "../../errors";
+import { ConflictError, NotFoundError, ValidationError, parseId, parseInput } from "../../errors";
 import type { Actor } from "../actor";
 import { requireRole } from "../guards";
 
@@ -89,13 +89,31 @@ export async function updateProfile(actor: Actor, rawUserId: unknown, input: unk
   return row;
 }
 
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Verrouille les ADMIN actifs et refuse l'opération si `userId` est le dernier.
+ * Le verrou sérialise deux rétrogradations simultanées : la seconde voit l'effet de la première.
+ */
+async function assertNotLastAdmin(tx: Tx, userId: string): Promise<void> {
+  const activeAdmins = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, "ADMIN"), eq(users.isActive, true)))
+    .for("update");
+  if (activeAdmins.length === 1 && activeAdmins[0].id === userId) throw new ConflictError("last_admin");
+}
+
 /** ADMIN : change le rôle et révoque toutes les sessions de l'utilisateur. */
 export async function setUserRole(actor: Actor, rawUserId: unknown, rawRole: unknown): Promise<void> {
   requireRole(actor, "ADMIN");
   const userId = parseId(rawUserId);
   const role = parseInput(roleSchema, rawRole);
-  const [row] = await getDb().update(users).set({ role }).where(eq(users.id, userId)).returning({ id: users.id });
-  if (!row) throw new NotFoundError();
+  await getDb().transaction(async (tx) => {
+    if (role !== "ADMIN") await assertNotLastAdmin(tx, userId);
+    const [row] = await tx.update(users).set({ role }).where(eq(users.id, userId)).returning({ id: users.id });
+    if (!row) throw new NotFoundError();
+  });
   await revokeAllUserSessions(userId);
 }
 
@@ -104,8 +122,11 @@ export async function setUserActive(actor: Actor, rawUserId: unknown, rawIsActiv
   requireRole(actor, "ADMIN");
   const userId = parseId(rawUserId);
   const isActive = parseInput(z.boolean(), rawIsActive);
-  const [row] = await getDb().update(users).set({ isActive }).where(eq(users.id, userId)).returning({ id: users.id });
-  if (!row) throw new NotFoundError();
+  await getDb().transaction(async (tx) => {
+    if (!isActive) await assertNotLastAdmin(tx, userId);
+    const [row] = await tx.update(users).set({ isActive }).where(eq(users.id, userId)).returning({ id: users.id });
+    if (!row) throw new NotFoundError();
+  });
   if (!isActive) await revokeAllUserSessions(userId);
 }
 
