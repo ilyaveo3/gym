@@ -1,0 +1,38 @@
+import "server-only";
+import { getRedis, redisKey } from "../redis";
+
+export type RateLimitPolicy = { limit: number; windowSeconds: number };
+export type RateLimitResult = { allowed: boolean; retryAfterSeconds: number };
+
+/** Politiques de la phase 1. */
+export const RATE_LIMITS = {
+  loginPerEmail: { limit: 5, windowSeconds: 15 * 60 },
+  loginPerIp: { limit: 20, windowSeconds: 15 * 60 },
+  signupPerIp: { limit: 5, windowSeconds: 60 * 60 },
+} as const satisfies Record<string, RateLimitPolicy>;
+
+/**
+ * Compteur à fenêtre fixe. INCR et EXPIRE NX dans la même transaction :
+ * la clé reçoit toujours une expiration, posée au premier essai de la fenêtre.
+ */
+export async function consumeRateLimit(
+  bucket: string,
+  id: string,
+  policy: RateLimitPolicy,
+): Promise<RateLimitResult> {
+  const key = redisKey("rl", bucket, id);
+  const redis = await getRedis();
+  const [count, , ttl] = await redis
+    .multi()
+    .incr(key)
+    .expire(key, policy.windowSeconds, "NX")
+    .ttl(key)
+    .exec();
+  const allowed = Number(count) <= policy.limit;
+  return { allowed, retryAfterSeconds: allowed ? 0 : Math.max(1, Number(ttl)) };
+}
+
+export async function resetRateLimit(bucket: string, id: string): Promise<void> {
+  const redis = await getRedis();
+  await redis.del(redisKey("rl", bucket, id));
+}
