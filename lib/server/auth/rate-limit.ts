@@ -6,7 +6,10 @@ export type RateLimitResult = { allowed: boolean; retryAfterSeconds: number };
 
 /** Politiques de la phase 1. */
 export const RATE_LIMITS = {
-  loginPerEmail: { limit: 5, windowSeconds: 15 * 60 },
+  // Par couple (email, IP) : un attaquant ne bloque pas la victime qui se connecte depuis ailleurs.
+  loginPerEmailIp: { limit: 5, windowSeconds: 15 * 60 },
+  // Plafond global par email, contre une attaque répartie sur de nombreuses adresses.
+  loginPerEmail: { limit: 50, windowSeconds: 15 * 60 },
   loginPerIp: { limit: 20, windowSeconds: 15 * 60 },
   signupPerIp: { limit: 5, windowSeconds: 60 * 60 },
 } as const satisfies Record<string, RateLimitPolicy>;

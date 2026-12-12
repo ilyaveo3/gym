@@ -106,12 +106,33 @@ describe("connexion", () => {
     expect(result).toEqual({ ok: false, error: "invalid_credentials" });
   });
 
-  it("bloque un email après 5 tentatives, même avec le bon mot de passe", async () => {
+  it("bloque le couple email + IP après 5 tentatives, même avec le bon mot de passe", async () => {
     await registered();
     for (let i = 0; i < 5; i++) {
+      await logIn({ email: valid.email, password: "mauvais mot de passe" }, ctx);
+    }
+    const result = await logIn({ email: valid.email, password: valid.password }, ctx);
+    expect(result).toMatchObject({ ok: false, error: "rate_limited" });
+  });
+
+  it("laisse la victime se connecter depuis son IP pendant que l'attaquant est bloqué", async () => {
+    await registered();
+    const attacker = { ip: "192.0.2.66" };
+    for (let i = 0; i < 6; i++) {
+      await logIn({ email: valid.email, password: "mauvais mot de passe" }, attacker);
+    }
+    expect(await logIn({ email: valid.email, password: valid.password }, attacker)).toMatchObject({
+      error: "rate_limited",
+    });
+    expect((await logIn({ email: valid.email, password: valid.password }, ctx)).ok).toBe(true);
+  });
+
+  it("bloque l'email après 50 tentatives réparties sur des IP différentes", async () => {
+    await registered();
+    for (let i = 0; i < 50; i++) {
       await logIn({ email: valid.email, password: "mauvais mot de passe" }, { ip: `192.0.2.${i}` });
     }
-    const result = await logIn({ email: valid.email, password: valid.password }, { ip: "192.0.2.99" });
+    const result = await logIn({ email: valid.email, password: valid.password }, { ip: "198.51.100.99" });
     expect(result).toMatchObject({ ok: false, error: "rate_limited" });
   });
 

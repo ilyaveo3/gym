@@ -68,9 +68,14 @@ export async function logIn(input: unknown, ctx: RequestContext): Promise<LogInR
   }
   const { email, password } = parsed.data;
 
-  const emailLimit = await consumeRateLimit("login-email", emailId(email), RATE_LIMITS.loginPerEmail);
-  if (!ipLimit.allowed || !emailLimit.allowed) {
-    const retryAfterSeconds = Math.max(ipLimit.retryAfterSeconds, emailLimit.retryAfterSeconds);
+  const emailIpId = `${emailId(email)}:${ctx.ip}`;
+  const limits = [
+    ipLimit,
+    await consumeRateLimit("login-email-ip", emailIpId, RATE_LIMITS.loginPerEmailIp),
+    await consumeRateLimit("login-email", emailId(email), RATE_LIMITS.loginPerEmail),
+  ];
+  if (limits.some((l) => !l.allowed)) {
+    const retryAfterSeconds = Math.max(...limits.map((l) => l.retryAfterSeconds));
     return { ok: false, error: "rate_limited", retryAfterSeconds };
   }
 
@@ -84,6 +89,7 @@ export async function logIn(input: unknown, ctx: RequestContext): Promise<LogInR
   const passwordOk = await verifyPassword(user.passwordHash, password);
   if (!passwordOk || !user.isActive) return invalid;
 
+  await resetRateLimit("login-email-ip", emailIpId);
   await resetRateLimit("login-email", emailId(email));
   return { ok: true, userId: user.id, ...(await createSession(user.id)) };
 }
