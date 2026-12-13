@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { env } from "../env";
 import * as schema from "./schema";
 
-export type Db = NodePgDatabase<typeof schema>;
+export type Db = NodePgDatabase<typeof schema> & { $client: Pool };
 
 type DbState = { pool: Pool; db: Db };
 

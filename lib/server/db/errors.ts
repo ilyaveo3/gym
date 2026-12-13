@@ -6,6 +6,8 @@ export const PG = {
   checkViolation: "23514",
   foreignKeyViolation: "23503",
   restrictViolation: "23001",
+  serializationFailure: "40001",
+  deadlockDetected: "40P01",
 } as const;
 
 /** Code SQLSTATE d'une erreur PostgreSQL, éventuellement enveloppée par Drizzle (`cause`). */

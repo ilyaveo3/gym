@@ -46,3 +46,9 @@ export const classUpdateSchema = z
     capacity: capacity.optional(),
   })
   .refine(atLeastOneField, "Aucune modification.");
+
+/** Réservation : le cours visé et la clé d'idempotence fournie par le client (en-tête Idempotency-Key). */
+export const bookingRequestSchema = z.object({
+  classId: z.uuid(),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/, "Clé d'idempotence invalide (8 à 128 caractères [A-Za-z0-9_-])."),
+});

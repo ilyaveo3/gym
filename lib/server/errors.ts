@@ -44,9 +44,6 @@ export type ConflictReason =
   | "invalid_trainer"
   | "capacity_below_bookings"
   | "class_started"
-  | "membership_required"
-  | "already_booked"
-  | "class_full"
   | "already_cancelled"
   | "cancellation_too_late"
   | "last_admin";
