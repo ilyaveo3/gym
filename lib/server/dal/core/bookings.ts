@@ -1,12 +1,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, lt, lte, sql, type SQL } from "drizzle-orm";
 import { bookingRequestSchema } from "@/lib/validation/dal";
 import { getDb, type Db } from "../../db/client";
 import { PG, pgErrorCode } from "../../db/errors";
 import { withTxRetry } from "../../db/retry";
 import { bookings, gymClasses, idempotencyKeys, memberships } from "../../db/schema";
-import { ConflictError, NotFoundError, parseId, parseInput } from "../../errors";
+import { consumeRateLimit, RATE_LIMITS } from "../../auth/rate-limit";
+import { ConflictError, NotFoundError, RateLimitedError, parseId, parseInput } from "../../errors";
 import type { Actor } from "../actor";
 import { requireRole } from "../guards";
 
@@ -129,6 +130,9 @@ async function attemptBooking(tx: Tx, userId: string, classId: string): Promise<
  */
 export async function bookClass(actor: Actor, input: unknown): Promise<BookingResponse> {
   requireRole(actor, "MEMBER");
+  // Avant toute validation ou transaction : chaque tentative compte, valide ou non.
+  const limit = await consumeRateLimit("booking", actor.userId, RATE_LIMITS.bookingPerUser);
+  if (!limit.allowed) throw new RateLimitedError(limit.retryAfterSeconds);
   const { classId, idempotencyKey } = parseInput(bookingRequestSchema, input);
   const requestHash = createHash("sha256").update(JSON.stringify({ op: "book", classId })).digest("hex");
 
@@ -155,6 +159,18 @@ export async function bookClass(actor: Actor, input: unknown): Promise<BookingRe
     if (pgErrorCode(error) === PG.uniqueViolation) return refusal(409, "ALREADY_BOOKED");
     throw error;
   }
+}
+
+/**
+ * Tâche système (pas d'acteur) : supprime les clés d'idempotence expirées. Renvoie le nombre supprimé.
+ * À planifier hors de l'application (pnpm db:purge:idempotency) ; s'appuie sur l'index expires_at.
+ */
+export async function purgeExpiredIdempotencyKeys(): Promise<number> {
+  const deleted = await getDb()
+    .delete(idempotencyKeys)
+    .where(lt(idempotencyKeys.expiresAt, sql`now()`))
+    .returning({ key: idempotencyKeys.key });
+  return deleted.length;
 }
 
 export async function listBookings(actor: Actor) {

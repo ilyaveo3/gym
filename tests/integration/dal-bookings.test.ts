@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { bookClass, cancelBooking, getBooking, listBookings } from "@/lib/server/dal/core/bookings";
+import {
+  bookClass,
+  cancelBooking,
+  getBooking,
+  listBookings,
+  purgeExpiredIdempotencyKeys,
+} from "@/lib/server/dal/core/bookings";
 import { getDb } from "@/lib/server/db/client";
-import { bookings } from "@/lib/server/db/schema";
+import { bookings, idempotencyKeys } from "@/lib/server/db/schema";
 import type { Actor } from "@/lib/server/dal/actor";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/server/errors";
+import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from "@/lib/server/errors";
 import { createActiveMember, createBooking, createClass, createMembership, createUser } from "../setup/factories";
 
 async function confirmedCount(classId: string) {
@@ -13,7 +19,7 @@ async function confirmedCount(classId: string) {
 }
 
 const key = () => randomUUID();
-const book = (actor: Actor, classId: string, idempotencyKey = key()) => bookClass(actor, { classId, idempotencyKey });
+const book = (actor: Actor, classId: string, idempotencyKey: string = key()) => bookClass(actor, { classId, idempotencyKey });
 
 describe("bookClass", () => {
   it("MEMBER avec adhésion active : réserve un cours à venir (201 BOOKED)", async () => {
@@ -183,5 +189,45 @@ describe("cancelBooking", () => {
     const booking = await createBooking(member.id, (await createClass(trainer.id)).id);
     await cancelBooking(member.actor, booking.id);
     await expect(cancelBooking(member.actor, booking.id)).rejects.toBeInstanceOf(ConflictError);
+  });
+});
+
+describe("bookClass — limite de débit (A1)", () => {
+  it("refuse la 31e tentative d'un membre dans la minute, sans clé enregistrée ; un autre membre n'est pas affecté", async () => {
+    const trainer = await createUser({ role: "TRAINER" });
+    const gymClass = await createClass(trainer.id);
+    const member = await createActiveMember();
+    const other = await createActiveMember();
+
+    // 30 tentatives (invalides : aucun accès base) consomment le quota.
+    for (let i = 0; i < 30; i++) {
+      await expect(bookClass(member.actor, { classId: "pas-un-uuid", idempotencyKey: key() })).rejects.toThrow(ValidationError);
+    }
+    const refused = book(member.actor, gymClass.id);
+
+    await expect(refused).rejects.toThrow(RateLimitedError);
+    await expect(refused).rejects.toMatchObject({ retryAfterSeconds: expect.any(Number) });
+    expect(await getDb().$count(idempotencyKeys)).toBe(0);
+    expect(await confirmedCount(gymClass.id)).toBe(0);
+    expect((await book(other.actor, gymClass.id)).status).toBe(201);
+  });
+});
+
+describe("purgeExpiredIdempotencyKeys (A1)", () => {
+  it("supprime les clés expirées et conserve les autres", async () => {
+    const trainer = await createUser({ role: "TRAINER" });
+    const gymClass = await createClass(trainer.id);
+    const member = await createActiveMember();
+    await book(member.actor, gymClass.id, "cle-expiree-1");
+    await book(member.actor, gymClass.id, "cle-valide-1");
+    await getDb()
+      .update(idempotencyKeys)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(idempotencyKeys.key, "cle-expiree-1"));
+
+    expect(await purgeExpiredIdempotencyKeys()).toBe(1);
+
+    const left = await getDb().select({ key: idempotencyKeys.key }).from(idempotencyKeys);
+    expect(left).toEqual([{ key: "cle-valide-1" }]);
   });
 });

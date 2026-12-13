@@ -3,6 +3,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  RateLimitedError,
   UnauthenticatedError,
   ValidationError,
 } from "./errors";
@@ -10,8 +11,8 @@ import {
 // Aide aux Route Handlers : réponses JSON non mises en cache, contrôle d'origine, traduction des erreurs.
 // Les messages internes ne sont jamais renvoyés : seulement un code stable (et les erreurs par champ pour 400).
 
-export function json(status: number, body: unknown): Response {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return Response.json(body, { status, headers: { ...headers, "Cache-Control": "no-store" } });
 }
 
 /**
@@ -53,6 +54,9 @@ export async function handle(run: () => Promise<Response>): Promise<Response> {
     if (error instanceof ForbiddenError) return json(403, { code: "FORBIDDEN" });
     if (error instanceof NotFoundError) return json(404, { code: "NOT_FOUND" });
     if (error instanceof ValidationError) return json(400, { code: "VALIDATION_ERROR", fieldErrors: error.fieldErrors });
+    if (error instanceof RateLimitedError) {
+      return json(429, { code: "RATE_LIMITED" }, { "Retry-After": String(error.retryAfterSeconds) });
+    }
     if (error instanceof ConflictError) return json(409, { code: error.reason.toUpperCase() });
     throw error;
   }

@@ -29,6 +29,15 @@ export class NotFoundError extends AppError {
   }
 }
 
+/** Trop de tentatives → 429, avec le délai avant le prochain essai. */
+export class RateLimitedError extends AppError {
+  readonly retryAfterSeconds: number;
+  constructor(retryAfterSeconds: number) {
+    super("Trop de tentatives.");
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export type FieldErrors = Record<string, string[] | undefined>;
 
 export class ValidationError extends AppError {

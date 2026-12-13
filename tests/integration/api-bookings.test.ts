@@ -93,6 +93,18 @@ describe("POST /api/bookings", () => {
     expect(await response.json()).toEqual({ code: "IDEMPOTENCY_KEY_REUSED" });
   });
 
+  it("429 avec Retry-After au-delà de 30 tentatives par minute (A1)", async () => {
+    await logIn(await createActiveMember());
+    for (let i = 0; i < 30; i++) {
+      await postBooking({ classId: "pas-un-uuid" }, { "idempotency-key": randomUUID() });
+    }
+    const response = await postBooking({ classId: randomUUID() }, { "idempotency-key": randomUUID() });
+
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({ code: "RATE_LIMITED" });
+    expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
   it("401 sans session", async () => {
     const gymClass = await createClass((await createUser({ role: "TRAINER" })).id);
     const response = await postBooking({ classId: gymClass.id }, { "idempotency-key": randomUUID() });
