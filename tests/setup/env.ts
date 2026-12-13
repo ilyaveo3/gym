@@ -11,7 +11,7 @@ process.env.REDIS_KEY_PREFIX = "test:";
 process.env.TRUSTED_PROXY_HOPS = "1";
 
 beforeEach(async () => {
-  await getDb().execute(sql`TRUNCATE TABLE bookings, gym_classes, memberships, users RESTART IDENTITY CASCADE`);
+  await getDb().execute(sql`TRUNCATE TABLE idempotency_keys, bookings, gym_classes, memberships, users RESTART IDENTITY CASCADE`);
   const redis = await getRedis();
   for await (const keys of redis.scanIterator({ MATCH: "test:*", COUNT: 500 })) {
     if (keys.length > 0) await redis.del(keys);
