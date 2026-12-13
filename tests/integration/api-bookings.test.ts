@@ -59,10 +59,11 @@ describe("POST /api/bookings", () => {
 
     expect(first.status).toBe(201);
     expect(first.headers.get("cache-control")).toBe("no-store");
-    const body = await first.json();
-    expect(body).toMatchObject({ code: "BOOKED", booking: { classId: gymClass.id, status: "CONFIRMED" } });
+    const text = await first.text();
+    expect(JSON.parse(text)).toMatchObject({ code: "BOOKED", booking: { classId: gymClass.id, status: "CONFIRMED" } });
     expect(replay.status).toBe(201);
-    expect(await replay.json()).toStrictEqual(body);
+    // Octet pour octet : un client peut comparer ou signer la réponse brute.
+    expect(await replay.text()).toBe(text);
   });
 
   it("ignore un userId fourni dans le corps : la réservation appartient à la session", async () => {

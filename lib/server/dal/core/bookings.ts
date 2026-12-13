@@ -36,7 +36,7 @@ export type BookingCode =
 /** Réservation telle que renvoyée au client (et enregistrée pour le rejeu) : JSON pur, sans l'ID utilisateur. */
 export type BookingDTO = { id: string; classId: string; status: "CONFIRMED" | "CANCELLED"; createdAt: string };
 
-/** Réponse HTTP prête à renvoyer ; identique, à l'octet près en JSON, lors d'un rejeu de la même clé. */
+/** Réponse HTTP prête à renvoyer ; identique, octet pour octet en JSON, lors d'un rejeu de la même clé. */
 export type BookingResponse = { status: 201 | 404 | 409 | 422; body: { code: BookingCode; booking?: BookingDTO } };
 
 const refusal = (status: 404 | 409 | 422, code: BookingCode): BookingResponse => ({ status, body: { code } });
@@ -139,11 +139,14 @@ export async function bookClass(actor: Actor, input: unknown): Promise<BookingRe
         if (claim !== "claimed") return claim;
 
         const response = await attemptBooking(tx, actor.userId, classId);
-        await tx
+        // Renvoyer le corps tel que stocké (jsonb réordonne les clés) : la première réponse et les rejeux
+        // sont alors identiques octet pour octet.
+        const [stored] = await tx
           .update(idempotencyKeys)
           .set({ responseStatus: response.status, responseBody: response.body })
-          .where(and(eq(idempotencyKeys.userId, actor.userId), eq(idempotencyKeys.key, idempotencyKey)));
-        return response;
+          .where(and(eq(idempotencyKeys.userId, actor.userId), eq(idempotencyKeys.key, idempotencyKey)))
+          .returning({ body: idempotencyKeys.responseBody });
+        return { status: response.status, body: stored.body } as BookingResponse;
       }),
     );
   } catch (error) {
