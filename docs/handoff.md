@@ -86,7 +86,7 @@
 
 **Tests manuels**
 
-- [ ] **Inscription** — rôle : anonyme
+- [x] **Inscription** — rôle : anonyme — constaté le 2026-12-13 (`pnpm dev`, Chromium via Playwright) : redirection vers `/` avec « Connecté en tant que membre. » ; cookie `session` `HttpOnly`, `SameSite=Lax`, `Path=/`, 7 jours (non `Secure` en dev, comme prévu) ; mot de passe « court » → « Au moins 12 caractères. » sous le champ (`aria-invalid`), sans cookie ; email existant avec une casse différente → « Inscription impossible avec ces informations. », sans cookie ; champ caché `role=ADMIN` ajouté → compte `MEMBER` en base.
   - Étapes : 1. Ouvrir `/inscription`. 2. Saisir nom, email et mot de passe de 12 caractères ou plus. 3. Valider.
   - Résultat attendu : redirection vers `/` avec « Connecté en tant que membre ». Le cookie `session` (ou `__Host-session` en production) est `HttpOnly` et `SameSite=Lax`.
   - Cas d'erreur : mot de passe de moins de 12 caractères → message sous le champ ; email déjà utilisé → « Inscription impossible avec ces informations. », sans cookie.
@@ -95,7 +95,7 @@
     - ID d'un autre utilisateur : sans objet, l'inscription ne prend aucun identifiant
     - non connecté : cas nominal, page publique
 
-- [ ] **Connexion** — rôle : `MEMBER`, `TRAINER`, `ADMIN`
+- [x] **Connexion** — rôle : `MEMBER`, `TRAINER`, `ADMIN` — constaté le 2026-12-13 : « Connecté en tant que membre. », « … coach. », « … administrateur. » ; deux connexions successives → deux valeurs de cookie différentes ; mauvais mot de passe, email inconnu et compte désactivé → le même message « Email ou mot de passe incorrect. », sans cookie.
   - Étapes : 1. Ouvrir `/connexion`. 2. Saisir l'email et le mot de passe. 3. Valider.
   - Résultat attendu : redirection vers `/` avec le bon rôle affiché, et une valeur de cookie différente à chaque connexion.
   - Cas d'erreur : mauvais mot de passe, email inconnu ou compte désactivé → le même message « Email ou mot de passe incorrect. »
@@ -113,7 +113,7 @@
     - ID d'un autre utilisateur : les essais d'un attaquant sur l'email d'un membre ne bloquent pas ce membre depuis son poste
     - non connecté : cas nominal
 
-- [ ] **Déconnexion** — rôle : `MEMBER`, `TRAINER`, `ADMIN`
+- [ ] **Déconnexion** — rôle : `MEMBER`, `TRAINER`, `ADMIN` — partiel le 2026-12-13, avec `MEMBER` seulement (`TRAINER` et `ADMIN` non rejoués) : redirection vers `/connexion` et cookie supprimé ; ancien cookie remis à la main → l'accueil propose « Se connecter » ; déconnexion sans cookie → `/connexion`, aucune erreur (journal serveur : `logOutAction` 200).
   - Étapes : 1. Se connecter. 2. Copier la valeur du cookie de session. 3. Cliquer sur « Se déconnecter » depuis `/`.
   - Résultat attendu : redirection vers `/connexion` et cookie effacé. En remettant l'ancien cookie à la main, l'accueil propose de nouveau la connexion.
   - Cas d'erreur : déconnexion sans cookie → redirection vers `/connexion`, sans erreur.
@@ -131,7 +131,7 @@
     - ID d'un autre utilisateur : sans objet
     - non connecté : sans objet (script)
 
-- [ ] **En-têtes de sécurité dans le navigateur** — rôle : anonyme
+- [x] **En-têtes de sécurité dans le navigateur** — rôle : anonyme — constaté le 2026-12-13 sur `pnpm dev` : page tierce (`about:blank`) avec `<iframe src="http://localhost:3000/connexion">` → le cadre affiche `chrome-error://chromewebdata/`, formulaire absent. À refaire sur le domaine de production.
   - Étapes : 1. Créer une page HTML externe contenant `<iframe src="https://<domaine>/connexion">`. 2. L'ouvrir.
   - Résultat attendu : le navigateur refuse d'afficher la page dans le cadre.
   - Cas d'erreur : sans objet.
