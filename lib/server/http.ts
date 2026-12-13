@@ -3,6 +3,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  PayloadTooLargeError,
   RateLimitedError,
   UnauthenticatedError,
   ValidationError,
@@ -36,10 +37,41 @@ export function assertSameOrigin(request: Request): void {
   if (!host || originHost !== host) throw new ForbiddenError();
 }
 
-/** Corps JSON ; un corps illisible est une entrée invalide. */
-export async function readJson(request: Request): Promise<unknown> {
+/** Taille maximale d'un corps JSON d'API : les requêtes de l'application tiennent en quelques centaines d'octets. */
+export const MAX_JSON_BYTES = 4096;
+
+/**
+ * Corps JSON borné : refus sur Content-Length annoncé trop grand, puis lecture en flux arrêtée dès que
+ * la limite est dépassée (un Content-Length absent ou mensonger ne contourne pas la borne).
+ * Un corps illisible est une entrée invalide.
+ */
+export async function readJson(request: Request, maxBytes = MAX_JSON_BYTES): Promise<unknown> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new PayloadTooLargeError();
+
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new PayloadTooLargeError();
+      }
+      chunks.push(value);
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   try {
-    return await request.json();
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     throw new ValidationError({ body: ["Corps JSON invalide."] });
   }
@@ -53,6 +85,7 @@ export async function handle(run: () => Promise<Response>): Promise<Response> {
     if (error instanceof UnauthenticatedError) return json(401, { code: "UNAUTHENTICATED" });
     if (error instanceof ForbiddenError) return json(403, { code: "FORBIDDEN" });
     if (error instanceof NotFoundError) return json(404, { code: "NOT_FOUND" });
+    if (error instanceof PayloadTooLargeError) return json(413, { code: "PAYLOAD_TOO_LARGE" });
     if (error instanceof ValidationError) return json(400, { code: "VALIDATION_ERROR", fieldErrors: error.fieldErrors });
     if (error instanceof RateLimitedError) {
       return json(429, { code: "RATE_LIMITED" }, { "Retry-After": String(error.retryAfterSeconds) });

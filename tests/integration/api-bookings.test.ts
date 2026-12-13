@@ -139,6 +139,50 @@ describe("POST /api/bookings", () => {
     expect(await response.json()).toMatchObject({ code: "VALIDATION_ERROR" });
   });
 
+  it("401 sans session, avant toute lecture du corps (A2)", async () => {
+    const response = await postBooking("{pas du json", { "idempotency-key": randomUUID() });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ code: "UNAUTHENTICATED" });
+  });
+
+  it("413 pour un corps de plus de 4 Ko, sans réservation créée (A2)", async () => {
+    const member = await createActiveMember();
+    const gymClass = await createClass((await createUser({ role: "TRAINER" })).id);
+    await logIn(member);
+
+    const response = await postBooking({ classId: gymClass.id, remplissage: "x".repeat(5000) }, { "idempotency-key": randomUUID() });
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ code: "PAYLOAD_TOO_LARGE" });
+    expect(await getDb().$count(bookings)).toBe(0);
+  });
+
+  it("413 aussi pour un corps en flux sans Content-Length (A2)", async () => {
+    const member = await createActiveMember();
+    const gymClass = await createClass((await createUser({ role: "TRAINER" })).id);
+    await logIn(member);
+    const chunk = new TextEncoder().encode(" ".repeat(1024));
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ < 8) controller.enqueue(chunk);
+        else controller.close();
+      },
+    });
+
+    const response = await POST(
+      new Request(`${ORIGIN}/api/bookings`, {
+        method: "POST",
+        headers: { host: "localhost:3000", origin: ORIGIN, "idempotency-key": randomUUID() },
+        body: stream,
+        duplex: "half",
+      } as RequestInit),
+    );
+
+    expect(response.status).toBe(413);
+    expect(await getDb().$count(bookings)).toBe(0);
+  });
+
   it("403 si l'Origin est étranger (CSRF), sans réservation créée", async () => {
     const member = await createActiveMember();
     const gymClass = await createClass((await createUser({ role: "TRAINER" })).id);

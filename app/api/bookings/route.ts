@@ -1,4 +1,5 @@
 import { bookClass, listBookings } from "@/lib/server/dal/bookings";
+import { requireSession } from "@/lib/server/dal/guards";
 import { assertSameOrigin, handle, json, readJson } from "@/lib/server/http";
 
 /**
@@ -9,6 +10,8 @@ import { assertSameOrigin, handle, json, readJson } from "@/lib/server/http";
 export async function POST(request: Request) {
   return handle(async () => {
     assertSameOrigin(request);
+    // Session vérifiée avant de lire le corps : un client anonyme ne fait rien lire ni analyser.
+    await requireSession();
     const body = await readJson(request);
     const classId = typeof body === "object" && body !== null && "classId" in body ? body.classId : undefined;
     const result = await bookClass({ classId, idempotencyKey: request.headers.get("idempotency-key") ?? undefined });

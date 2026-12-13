@@ -38,6 +38,13 @@ export class RateLimitedError extends AppError {
   }
 }
 
+/** Corps de requête au-delà de la taille admise → 413. */
+export class PayloadTooLargeError extends AppError {
+  constructor() {
+    super("Corps de requête trop volumineux.");
+  }
+}
+
 export type FieldErrors = Record<string, string[] | undefined>;
 
 export class ValidationError extends AppError {
