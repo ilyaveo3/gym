@@ -1,4 +1,5 @@
 import "server-only";
+import { env } from "./env";
 import {
   ConflictError,
   ForbiddenError,
@@ -20,14 +21,15 @@ export function json(status: number, body: unknown, headers: Record<string, stri
  * Protection CSRF des Route Handlers mutants (les Server Actions ont la leur, pas eux) :
  * un navigateur envoie toujours Origin sur POST/DELETE ; s'il diffère de l'hôte servi, refus.
  * Sec-Fetch-Site: cross-site est refusé aussi. Sans ces en-têtes (client hors navigateur), pas de risque CSRF.
- * x-forwarded-host ne peut pas être forgé par une page tierce (en-tête non simple : préflight CORS refusé).
+ * x-forwarded-host n'est lu que derrière un proxy de confiance (TRUSTED_PROXY_HOPS > 0), qui le pose ;
+ * sinon l'hôte servi est Host.
  */
-export function assertSameOrigin(request: Request): void {
+export function assertSameOrigin(request: Request, trustedProxyHops: number = env().TRUSTED_PROXY_HOPS): void {
   const headers = request.headers;
   if (headers.get("sec-fetch-site") === "cross-site") throw new ForbiddenError();
   const origin = headers.get("origin");
   if (origin === null) return;
-  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  const host = (trustedProxyHops > 0 ? headers.get("x-forwarded-host") : null) ?? headers.get("host");
   let originHost: string;
   try {
     originHost = new URL(origin).host;
