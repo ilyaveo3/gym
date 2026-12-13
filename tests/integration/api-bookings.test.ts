@@ -159,7 +159,6 @@ describe("POST /api/bookings", () => {
 
   it("413 aussi pour un corps en flux sans Content-Length (A2)", async () => {
     const member = await createActiveMember();
-    const gymClass = await createClass((await createUser({ role: "TRAINER" })).id);
     await logIn(member);
     const chunk = new TextEncoder().encode(" ".repeat(1024));
     let sent = 0;

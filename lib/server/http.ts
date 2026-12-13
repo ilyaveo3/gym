@@ -1,4 +1,5 @@
 import "server-only";
+import { pgErrorCode } from "./db/errors";
 import { env } from "./env";
 import {
   ConflictError,
@@ -79,7 +80,10 @@ export async function readJson(request: Request, maxBytes = MAX_JSON_BYTES): Pro
   }
 }
 
-/** Exécute un handler et traduit les erreurs connues ; toute autre erreur remonte à Next (500 sans détail). */
+/**
+ * Exécute un handler et traduit les erreurs connues. Toute autre erreur → 500 INTERNAL_ERROR ; le journal ne
+ * reçoit que son nom et son SQLSTATE : le message d'une erreur de requête contient le SQL et ses paramètres.
+ */
 export async function handle(run: () => Promise<Response>): Promise<Response> {
   try {
     return await run();
@@ -93,6 +97,8 @@ export async function handle(run: () => Promise<Response>): Promise<Response> {
       return json(429, { code: "RATE_LIMITED" }, { "Retry-After": String(error.retryAfterSeconds) });
     }
     if (error instanceof ConflictError) return json(409, { code: error.reason.toUpperCase() });
-    throw error;
+    const name = error instanceof Error ? error.name : "UnknownError";
+    console.error(`[api] erreur inattendue : ${name} (SQLSTATE ${pgErrorCode(error) ?? "-"})`);
+    return json(500, { code: "INTERNAL_ERROR" });
   }
 }
