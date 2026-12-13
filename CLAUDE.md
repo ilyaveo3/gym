@@ -4,11 +4,14 @@ Système de gestion de salle de sport destiné à la production.
 Stack cible : Next.js 16 (App Router), TypeScript strict, PostgreSQL + Drizzle, Redis, Docker Compose, pnpm.
 Lire `AGENTS.md` : cette version de Next.js diffère de vos connaissances. Consulter `node_modules/next/dist/docs/` avant d'écrire du code Next.
 
-## État du dépôt (2026-12-12)
+## État du dépôt (2026-12-13)
 Schéma Drizzle (`lib/server/db/schema.ts`, migrations `drizzle/`), sessions Redis opaques, Zod, auth
 (`lib/server/auth/`), DAL `server-only` (`lib/server/dal/` ; `app/` n'importe jamais `db`, `redis` ni `dal/core`,
-règle ESLint), écrans `/connexion` et `/inscription`. Tests d'intégration sur PostgreSQL et Redis réels
-(`tests/`, base `*_test` recréée). Absents : `proxy.ts`, paiements, tableaux de bord. Passation : `docs/handoff.md`.
+règle ESLint), écrans `/connexion` et `/inscription`. Réservations idempotentes (table `idempotency_keys`,
+verrou du cours `FOR UPDATE`, `withTxRetry` dans `lib/server/db/retry.ts`) exposées en Route Handlers
+`app/api/bookings` (`lib/server/http.ts` : erreurs, `no-store`, contrôle d'origine). Tests d'intégration sur
+PostgreSQL et Redis réels (`tests/`, base `*_test` recréée). Absents : `proxy.ts`, paiements, tableaux de bord,
+UI de réservation. Passation : `docs/handoff.md`.
 
 ## Git
 - Avant toute modification de fichier : `git branch --show-current`. Si ce n'est pas `feat/*`, s'arrêter.

@@ -13,6 +13,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
     "db:seed:admin": "tsx --conditions=react-server --env-file-if-exists=.env scripts/seed-admin.ts",
+    "db:purge:idempotency": "tsx --conditions=react-server --env-file-if-exists=.env scripts/purge-idempotency-keys.ts",
     "db:bench:search": "tsx --conditions=react-server --env-file-if-exists=.env scripts/bench-member-search.ts"
   },
   "dependencies": {

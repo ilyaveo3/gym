@@ -154,3 +154,77 @@
     - rôle non autorisé : `MEMBER` qui modifie un cours ou recherche des membres → 403
     - ID d'un autre utilisateur : `MEMBER` sur le profil ou la réservation d'un autre membre → 404 ; `TRAINER` sur un membre absent de ses cours à venir → 404
     - non connecté : refus (`UnauthenticatedError`)
+
+## 2026-12-13 — `feat/booking-concurrency` — Réservations : concurrence et idempotence
+
+Base : `feat/core-schema-auth` (8aa71cb), PR #1 non fusionnée. Diff analysé : `8aa71cb...HEAD` (25 fichiers), rien de non commité.
+
+**Contrôles** : lint OK (code 0) · typecheck OK (code 0) · test OK (code 0 ; 16 fichiers, 196 tests, 169 s)
+
+**Fait**
+- `idempotency_keys` (`lib/server/db/schema.ts`, migration `0002`) : clé primaire `(user_id, key)`, hash de requête, réponse enregistrée, expiration 24 h, CHECK réponse complète ou absente.
+- `bookClass(actor, { classId, idempotencyKey })` (`lib/server/dal/core/bookings.ts`) : une transaction — clé `INSERT … ON CONFLICT DO NOTHING`, cours `FOR UPDATE`, contrôles (cours commencé, adhésion, doublon, capacité), insertion, réponse enregistrée (refus compris) et rejouée octet pour octet ; 422 si la clé sert à une autre requête ; index unique partiel conservé en dernier rempart.
+- `cancelBooking` : verrou du cours puis de la réservation (même ordre que la réservation).
+- `withTxRetry` (`lib/server/db/retry.ts`) : relance sur `40P01` / `40001`, 3 essais.
+- Route Handlers `POST`/`GET /api/bookings`, `DELETE /api/bookings/[id]` ; `lib/server/http.ts` : codes stables, `no-store`, contrôle `Origin` / `Sec-Fetch-Site`.
+- Correctifs d'audit : A1 limite 30 tentatives/min par membre (429 + `Retry-After`) et purge `pnpm db:purge:idempotency` ; A2 session vérifiée avant le corps, corps ≤ 4 Ko (413) ; A3 `x-forwarded-host` lu seulement si `TRUSTED_PROXY_HOPS > 0` ; A4 erreur inattendue → 500 `INTERNAL_ERROR`, journal limité au nom et au SQLSTATE.
+- Preuves par mutation : sans `FOR UPDATE` sur le cours, « dernière place ×20 » échoue au tour 1 (3 `BOOKED` pour 1 place) ; sans contrôle d'origine, les 3 tests CSRF échouent.
+
+**Reste à faire**
+- Planifier `pnpm db:purge:idempotency` (cron ou tâche planifiée) en production.
+- Ajouter `db:purge:idempotency` au tableau des commandes de `CLAUDE.md`.
+- UI de réservation (3 directions visuelles, plan séparé).
+- Ouvrir la PR (base `feat/core-schema-auth` tant que la PR #1 n'est pas fusionnée) — sur accord.
+
+**Migrations** : `drizzle/0002_idempotency_keys.sql` (appliquée sur la base locale `gym`)
+
+**Variables d'environnement** : aucune ajoutée ; `TRUSTED_PROXY_HOPS` désormais lue aussi par le contrôle d'origine.
+
+**Risques**
+- Le verrou du cours sérialise les réservations d'un même cours : débit non mesuré sous charge réelle.
+- Un refus enregistré (ex. `CLASS_FULL`) est rejoué 24 h pour la même clé : le client doit générer une nouvelle clé pour réessayer.
+- Derrière un proxy, `TRUSTED_PROXY_HOPS` doit être réglé, sinon l'Origin est comparé à `Host` (refus 403 si le proxy réécrit `Host`).
+- La limite de débit repose sur Redis : Redis indisponible → réservation en erreur 500.
+
+**Tests manuels**
+- [x] **Réserver un cours** — rôle : `MEMBER` — constaté le 2026-12-13 par `curl` sur `pnpm dev` (base temporaire), avant les correctifs A1–A4 : `201 {"code":"BOOKED",…}` ; rejeu même clé identique octet pour octet (`cmp`) ; même clé sur un autre cours → `422 IDEMPOTENCY_KEY_REUSED` ; sans `Idempotency-Key` → `400 VALIDATION_ERROR` ; `Cache-Control: no-store`
+  - Étapes : 1. Se connecter en membre avec adhésion active. 2. `POST /api/bookings` avec `{ "classId": … }` et un en-tête `Idempotency-Key`. 3. Renvoyer la même requête.
+  - Résultat attendu : `201 BOOKED`, puis réponse identique sans seconde réservation.
+  - Cas d'erreur : même clé avec un autre cours → 422 ; sans clé → 400 ; cours complet → 409 `CLASS_FULL` ; corps > 4 Ko → 413 ; plus de 30 tentatives/min → 429.
+  - Accès interdits :
+    - rôle non autorisé (`TRAINER`, `ADMIN`) → 403 — constaté pour `TRAINER` (`403 FORBIDDEN`)
+    - `userId` d'un autre membre dans le corps → ignoré, réservation au nom de la session (test automatisé seulement)
+    - non connecté → 401 — constaté (`401 UNAUTHENTICATED`)
+    - `Origin` étranger → 403 — constaté (`403 FORBIDDEN`)
+- [ ] **Limites (A1, A2)** — rôle : `MEMBER`
+  - Étapes : 1. Envoyer 31 `POST /api/bookings` en moins d'une minute. 2. Envoyer un corps de 5 Ko.
+  - Résultat attendu : 31e → `429 RATE_LIMITED` avec `Retry-After` ; corps de 5 Ko → `413 PAYLOAD_TOO_LARGE`.
+  - Cas d'erreur : corps invalide sans session → 401 (pas 400).
+  - Accès interdits :
+    - rôle non autorisé (`TRAINER`) → 403
+    - quota d'un autre membre → non affecté par le premier
+    - non connecté → 401
+- [x] **Lister mes réservations** — rôle : `MEMBER` — constaté le 2026-12-13 par `curl` (avant A1–A4) : `200`, seule la réservation du membre connecté
+  - Étapes : 1. Se connecter. 2. `GET /api/bookings`.
+  - Résultat attendu : `200 { bookings: [...] }`, seulement les siennes, `no-store`.
+  - Cas d'erreur : aucune réservation → liste vide.
+  - Accès interdits :
+    - `TRAINER` → seulement les réservations de ses cours (non exécuté)
+    - réservations d'un autre membre → absentes de la liste (test automatisé seulement)
+    - non connecté → 401 (non exécuté manuellement)
+- [ ] **Annuler une réservation** — rôle : `MEMBER` (`ADMIN` sans délai)
+  - Étapes : 1. Se connecter. 2. `DELETE /api/bookings/<id>` avec `Origin` de l'application.
+  - Résultat attendu : `200`, réservation `CANCELLED`.
+  - Cas d'erreur : seconde annulation → `409 ALREADY_CANCELLED` ; moins de 2 h avant le cours → `409 CANCELLATION_TOO_LATE`.
+  - Accès interdits :
+    - rôle non autorisé (`TRAINER`) → 403
+    - réservation d'un autre membre → 404, réservation intacte
+    - non connecté → 401
+- [ ] **Purge des clés expirées** — rôle : exploitation (script)
+  - Étapes : 1. `pnpm db:purge:idempotency`.
+  - Résultat attendu : nombre de clés expirées supprimées ; clés valides conservées. Lancé une fois sur la base locale `gym` sans clé : « 0 » — partiel, pas de clé expirée à supprimer.
+  - Cas d'erreur : base injoignable → code de sortie 1, nom de l'erreur seulement.
+  - Accès interdits :
+    - sans objet (pas d'accès HTTP ; script local)
+    - sans objet
+    - sans objet

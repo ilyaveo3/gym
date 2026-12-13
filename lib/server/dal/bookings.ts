@@ -4,7 +4,7 @@ import { requireSession } from "./guards";
 
 // Fonctions publiques : l'identité vient toujours de la session (cookie), jamais des arguments.
 
-export const bookClass = async (classId: unknown) => core.bookClass(await requireSession(), classId);
+export const bookClass = async (input: unknown) => core.bookClass(await requireSession(), input);
 
 export const listBookings = async () => core.listBookings(await requireSession());
 

@@ -7,8 +7,11 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -111,5 +114,32 @@ export const bookings = pgTable(
       .on(t.userId, t.classId)
       .where(sql`status <> 'CANCELLED'`),
     check("bookings_cancelled_at_chk", sql`(${t.status} = 'CANCELLED') = (${t.cancelledAt} IS NOT NULL)`),
+  ],
+);
+
+/**
+ * Clés d'idempotence des requêtes mutantes (réservation). Une clé appartient à un utilisateur ;
+ * la réponse enregistrée est rejouée à l'identique tant que la clé n'a pas expiré.
+ */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade", onUpdate: "restrict" }),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    responseStatus: smallint("response_status"),
+    responseBody: jsonb("response_body"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "idempotency_keys_pk", columns: [t.userId, t.key] }),
+    index("idempotency_keys_expires_idx").on(t.expiresAt),
+    check(
+      "idempotency_keys_response_chk",
+      sql`(${t.responseStatus} IS NULL) = (${t.responseBody} IS NULL)`,
+    ),
   ],
 );

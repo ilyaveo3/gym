@@ -2,7 +2,8 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    # main, et les PR empilées sur une branche de fonctionnalité (ex. PR #2 → feat/core-schema-auth).
+    branches: [main, "feat/**"]
 
 # Lecture seule : le workflow n'écrit ni dans le dépôt ni dans les PR.
 permissions:

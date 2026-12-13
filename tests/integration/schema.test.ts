@@ -172,3 +172,33 @@ describe("schéma — bookings", () => {
     await expectSqlState(db().execute(sql`DELETE FROM gym_classes WHERE id = ${classId}`), "23001"); // restrict_violation (ON DELETE RESTRICT)
   });
 });
+
+describe("schéma — idempotency_keys", () => {
+  const insertKey = (userId: string, key: string, status: number | null = null, body: string | null = null) =>
+    db().execute(sql`
+      INSERT INTO idempotency_keys (user_id, key, request_hash, response_status, response_body, expires_at)
+      VALUES (${userId}, ${key}, 'hash', ${status}, ${body}::jsonb, now() + interval '1 day')`);
+
+  it("refuse une même clé pour le même utilisateur, l'accepte pour un autre", async () => {
+    const a = await insertUser("a@exemple.test");
+    const b = await insertUser("b@exemple.test");
+    await insertKey(a, "cle-identique");
+    await expectSqlState(insertKey(a, "cle-identique"), "23505");
+    await expect(insertKey(b, "cle-identique")).resolves.toBeDefined();
+  });
+
+  it("exige un statut et un corps de réponse tous deux renseignés ou tous deux absents", async () => {
+    const a = await insertUser("a@exemple.test");
+    await expectSqlState(insertKey(a, "statut-seul", 201, null), "23514");
+    await expectSqlState(insertKey(a, "corps-seul", null, '{"code":"BOOKED"}'), "23514");
+    await expect(insertKey(a, "complet", 201, '{"code":"BOOKED"}')).resolves.toBeDefined();
+  });
+
+  it("supprime les clés d'un utilisateur supprimé", async () => {
+    const a = await insertUser("a@exemple.test");
+    await insertKey(a, "cle-a");
+    await db().execute(sql`DELETE FROM users WHERE id = ${a}`);
+    const left = await db().execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM idempotency_keys`);
+    expect(left.rows[0].n).toBe(0);
+  });
+});

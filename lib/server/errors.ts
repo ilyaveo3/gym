@@ -29,6 +29,22 @@ export class NotFoundError extends AppError {
   }
 }
 
+/** Trop de tentatives → 429, avec le délai avant le prochain essai. */
+export class RateLimitedError extends AppError {
+  readonly retryAfterSeconds: number;
+  constructor(retryAfterSeconds: number) {
+    super("Trop de tentatives.");
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/** Corps de requête au-delà de la taille admise → 413. */
+export class PayloadTooLargeError extends AppError {
+  constructor() {
+    super("Corps de requête trop volumineux.");
+  }
+}
+
 export type FieldErrors = Record<string, string[] | undefined>;
 
 export class ValidationError extends AppError {
@@ -44,9 +60,6 @@ export type ConflictReason =
   | "invalid_trainer"
   | "capacity_below_bookings"
   | "class_started"
-  | "membership_required"
-  | "already_booked"
-  | "class_full"
   | "already_cancelled"
   | "cancellation_too_late"
   | "last_admin";

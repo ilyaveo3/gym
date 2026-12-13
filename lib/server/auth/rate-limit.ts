@@ -4,7 +4,7 @@ import { getRedis, redisKey } from "../redis";
 export type RateLimitPolicy = { limit: number; windowSeconds: number };
 export type RateLimitResult = { allowed: boolean; retryAfterSeconds: number };
 
-/** Politiques de la phase 1. */
+/** Politiques de limitation de débit. */
 export const RATE_LIMITS = {
   // Par couple (email, IP) : un attaquant ne bloque pas la victime qui se connecte depuis ailleurs.
   loginPerEmailIp: { limit: 5, windowSeconds: 15 * 60 },
@@ -12,6 +12,8 @@ export const RATE_LIMITS = {
   loginPerEmail: { limit: 50, windowSeconds: 15 * 60 },
   loginPerIp: { limit: 20, windowSeconds: 15 * 60 },
   signupPerIp: { limit: 5, windowSeconds: 60 * 60 },
+  // Chaque tentative de réservation ouvre une transaction et peut créer une clé d'idempotence.
+  bookingPerUser: { limit: 30, windowSeconds: 60 },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 /**
