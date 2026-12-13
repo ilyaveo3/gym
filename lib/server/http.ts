@@ -1,0 +1,59 @@
+import "server-only";
+import {
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthenticatedError,
+  ValidationError,
+} from "./errors";
+
+// Aide aux Route Handlers : réponses JSON non mises en cache, contrôle d'origine, traduction des erreurs.
+// Les messages internes ne sont jamais renvoyés : seulement un code stable (et les erreurs par champ pour 400).
+
+export function json(status: number, body: unknown): Response {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+/**
+ * Protection CSRF des Route Handlers mutants (les Server Actions ont la leur, pas eux) :
+ * un navigateur envoie toujours Origin sur POST/DELETE ; s'il diffère de l'hôte servi, refus.
+ * Sec-Fetch-Site: cross-site est refusé aussi. Sans ces en-têtes (client hors navigateur), pas de risque CSRF.
+ * x-forwarded-host ne peut pas être forgé par une page tierce (en-tête non simple : préflight CORS refusé).
+ */
+export function assertSameOrigin(request: Request): void {
+  const headers = request.headers;
+  if (headers.get("sec-fetch-site") === "cross-site") throw new ForbiddenError();
+  const origin = headers.get("origin");
+  if (origin === null) return;
+  const host = headers.get("x-forwarded-host") ?? headers.get("host");
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    throw new ForbiddenError();
+  }
+  if (!host || originHost !== host) throw new ForbiddenError();
+}
+
+/** Corps JSON ; un corps illisible est une entrée invalide. */
+export async function readJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    throw new ValidationError({ body: ["Corps JSON invalide."] });
+  }
+}
+
+/** Exécute un handler et traduit les erreurs connues ; toute autre erreur remonte à Next (500 sans détail). */
+export async function handle(run: () => Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof UnauthenticatedError) return json(401, { code: "UNAUTHENTICATED" });
+    if (error instanceof ForbiddenError) return json(403, { code: "FORBIDDEN" });
+    if (error instanceof NotFoundError) return json(404, { code: "NOT_FOUND" });
+    if (error instanceof ValidationError) return json(400, { code: "VALIDATION_ERROR", fieldErrors: error.fieldErrors });
+    if (error instanceof ConflictError) return json(409, { code: error.reason.toUpperCase() });
+    throw error;
+  }
+}
